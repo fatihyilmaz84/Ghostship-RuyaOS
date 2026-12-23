@@ -682,8 +682,13 @@ void GameEngine::RunExtract(int argc, char* argv[]) {
 
     std::filesystem::path ownPath;
     std::vector<std::string> args;
-    if (argc > 1) {
-        for (int i = 1; i < argc; i++) {
+    // "--rom <path>": a launcher hands over the player's ROM. The game files are made from it without
+    // any question when they are missing or outdated; otherwise the ROM is not read at all.
+    std::string launcherRom;
+    for (int i = 1; i < argc; i++) {
+        if (std::string(argv[i]) == "--rom" && i + 1 < argc) {
+            launcherRom = argv[++i];
+        } else {
             args.push_back(argv[i]);
         }
     }
@@ -727,9 +732,11 @@ void GameEngine::RunExtract(int argc, char* argv[]) {
                                         exit(1);
                                     });
     } else if (shouldRegen) {
-        GhostshipGui::RegisterPopup("Outdated ROM Archives",
-                                    "Your sm64.o2r was created with incompatible versions of Ghostship.\nYou will "
-                                    "now be redirected to re-extract them.");
+        if (launcherRom.empty()) {
+            GhostshipGui::RegisterPopup("Outdated ROM Archives",
+                                        "Your sm64.o2r was created with incompatible versions of Ghostship.\nYou will "
+                                        "now be redirected to re-extract them.");
+        }
         std::error_code ec;
         std::filesystem::remove(romO2RPath, ec);
     }
@@ -957,6 +964,31 @@ void GameEngine::RunExtract(int argc, char* argv[]) {
 
                         if (romO2RExists) {
                             extractStep = ES_VERIFY;
+                            continue;
+                        }
+                        if (!launcherRom.empty()) {
+                            promptStep = PS_WAIT;
+                            file = launcherRom;
+                            extract = GameExtractor();
+                            if (!extract.RunStandalone(file)) {
+                                GhostshipGui::RegisterPopup(
+                                    "Ghostship ROM Error", "This is not a supported Super Mario 64 ROM (US or JP).",
+                                    "OK", "", [&]() {
+                                        threadPool = nullptr;
+                                        gsFast3dWindow = nullptr;
+                                        context = nullptr;
+                                        exit(1);
+                                    });
+                                continue;
+                            }
+                            extracting = true;
+                            threadPool->submit_task([&]() -> void {
+                                extract.Parse(totalExtract, "sm64");
+                                extract.GenerateOTR(extractCount, "sm64");
+                                extracting = false;
+                                extractCount = totalExtract = 0;
+                                extractStep = ES_VERIFY;
+                            });
                             continue;
                         }
 #ifdef __EMSCRIPTEN__
