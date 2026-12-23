@@ -76,6 +76,8 @@
 #include <ship/thread/ThreadPool.h>
 #include <ship/debug/Console.h>
 #include <ship/debug/CrashHandler.h>
+#include <csignal>
+#include <cstdlib>
 #include <ship/events/Events.h>
 #include <ship/window/FileDrop.h>
 #include <ship/audio/Audio.h>
@@ -219,7 +221,7 @@ GameEngine::GameEngine() : dictionary(nullptr) {
 #if (_DEBUG)
     auto defaultLogLevel = spdlog::level::debug;
 #else
-    auto defaultLogLevel = spdlog::level::info;
+    auto defaultLogLevel = spdlog::level::warn;
 #endif
     auto logLevel =
         static_cast<spdlog::level::level_enum>(CVarGetInteger(CVAR_DEVELOPER_TOOLS("LogLevel"), defaultLogLevel));
@@ -306,6 +308,12 @@ GameEngine::GameEngine() : dictionary(nullptr) {
     auto crashHandler = std::make_shared<Ship::CrashHandler>();
     context->GetChildren().Add(crashHandler);
     CrashHandlerSetComponent(crashHandler);
+#if defined(__linux__) && !defined(__ANDROID__)
+    // A launcher closes the game with SIGTERM. The crash handler answers it with exit(), which runs
+    // destructors inside the signal handler and hangs when a lock is held. Saves and settings are
+    // written when they change, so the process can end at once.
+    std::signal(SIGTERM, [](int) { std::_Exit(0); });
+#endif
 
     context->GetChildren().Add(gsFast3dWindow);
     WindowSetWindowComponent(gsFast3dWindow);
@@ -556,9 +564,8 @@ void GameEngine::FinishInit() {
     gsFast3dWindow->SetMaximumFrameLatency(1);
     gsFast3dWindow->SetRendererUCode(ucode_f3d);
 
-#ifdef __EMSCRIPTEN__
+    // Smooth motion by default; a player who wants the original 30 picks it in the settings.
     CVarRegisterInteger(CVAR_SETTING("InterpolationFPS"), 60);
-#endif
 
     auto loader = ShipCompat::GetResourceManager()->GetResourceLoader();
     auto blobFactory = std::make_shared<Ship::ResourceFactoryBinaryBlobV0>();

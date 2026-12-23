@@ -34,7 +34,7 @@ static const std::vector<const char*> textureFilteringOptions = {
 #ifdef _DEBUG
 DebugLogOption defaultLogLevel = DEBUG_LOG_TRACE;
 #else
-DebugLogOption defaultLogLevel = DEBUG_LOG_INFO;
+DebugLogOption defaultLogLevel = DEBUG_LOG_WARN;
 #endif
 
 static const std::vector<const char*> logLevels = {
